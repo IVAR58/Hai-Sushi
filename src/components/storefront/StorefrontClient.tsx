@@ -20,10 +20,7 @@ import {
   PackageCheck,
 } from "lucide-react";
 import { HaiSushiLogo } from "@/components/HaiSushiLogo";
-import {
-  HankoSeal,
-  JapaneseWaveDivider,
-} from "@/components/JapanesePatterns";
+import { HankoSeal, JapaneseWaveDivider } from "@/components/JapanesePatterns";
 import { formatDzd } from "@/lib/constants";
 import {
   CartItem,
@@ -114,15 +111,15 @@ export function StorefrontClient({
             const validIds = new Set(
               products
                 .filter((p) => p.isActive && p.isAvailable)
-                .map((p) => p.id)
+                .map((p) => p.id),
             );
             setCart(
               parsed.filter(
                 (item: CartItem) =>
                   validIds.has(item.productId) &&
                   Number.isInteger(item.quantity) &&
-                  item.quantity > 0
-              )
+                  item.quantity > 0,
+              ),
             );
           }
         }
@@ -159,7 +156,7 @@ export function StorefrontClient({
         return prev.map((i) =>
           i.productId === product.id
             ? { ...i, quantity: Math.min(50, i.quantity + quantity) }
-            : i
+            : i,
         );
       }
       return [...prev, { productId: product.id, quantity }];
@@ -173,9 +170,9 @@ export function StorefrontClient({
         .map((item) =>
           item.productId === productId
             ? { ...item, quantity: item.quantity + delta }
-            : item
+            : item,
         )
-        .filter((item) => item.quantity > 0)
+        .filter((item) => item.quantity > 0),
     );
   }
 
@@ -197,7 +194,7 @@ export function StorefrontClient({
 
   const totalCartCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
-    [cart]
+    [cart],
   );
 
   const totalCartAmount = useMemo(() => {
@@ -211,17 +208,17 @@ export function StorefrontClient({
 
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
-    [categories]
+    [categories],
   );
 
   const featuredCollections = useMemo(
     () => categories.slice(0, 4),
-    [categories]
+    [categories],
   );
 
   const bestsellers = useMemo(
     () => products.filter((p) => p.isBestseller).slice(0, 6),
-    [products]
+    [products],
   );
 
   const promoProducts = useMemo(
@@ -231,10 +228,10 @@ export function StorefrontClient({
           (p) =>
             p.promoPriceDzd != null &&
             p.promoPriceDzd > 0 &&
-            p.promoPriceDzd < p.priceDzd
+            p.promoPriceDzd < p.priceDzd,
         )
         .slice(0, 4),
-    [products]
+    [products],
   );
 
   const filteredMenuProducts = useMemo(() => {
@@ -446,12 +443,13 @@ export function StorefrontClient({
             muted
             loop
             playsInline
-            preload="metadata"
+            preload="auto"
             poster={settings.website.heroPosterUrl}
             className="w-full h-full object-cover opacity-55 scale-105"
           >
-            <source src={settings.website.heroVideoUrl} type="video/mp4" />
+            <source src="/videos/hero.mp4" type="video/mp4" />
           </video>
+
           <div className="absolute inset-0 bg-[#202020]/60" />
         </motion.div>
 
@@ -1145,7 +1143,7 @@ export function StorefrontClient({
                     {deliveryAreas.length} communes actives •{" "}
                     {settings.delivery.freeDeliveryThresholdDzd > 0
                       ? `Livraison offerte dès ${formatDzd(
-                          settings.delivery.freeDeliveryThresholdDzd
+                          settings.delivery.freeDeliveryThresholdDzd,
                         )}`
                       : settings.delivery.preparationTimeNote}
                   </p>
@@ -1177,8 +1175,8 @@ export function StorefrontClient({
                           {formatDzd(
                             Math.max(
                               settings.delivery.globalMinOrderDzd,
-                              area.minOrderDzd
-                            )
+                              area.minOrderDzd,
+                            ),
                           )}
                         </span>
                       </p>
@@ -1320,7 +1318,7 @@ export function StorefrontClient({
                 <a
                   href={`tel:${settings.website.contactPhone.replace(
                     /\s+/g,
-                    ""
+                    "",
                   )}`}
                   className="flex items-center gap-2 hover:text-[#D92826] transition-colors font-mono-tabular"
                 >
@@ -1363,9 +1361,7 @@ export function StorefrontClient({
               © {new Date().getFullYear()} HAI SUSHI ALGER. Tous droits
               réservés.
             </p>
-            <p>
-              Service de livraison à domicile • Wilaya d’Alger, Algérie
-            </p>
+            <p>Service de livraison à domicile • Wilaya d’Alger, Algérie</p>
           </div>
         </div>
       </footer>

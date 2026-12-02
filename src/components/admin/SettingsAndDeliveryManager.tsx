@@ -101,7 +101,7 @@ export function SettingsAndDeliveryManager({
 
   async function saveSettingsPayload(
     partial: Partial<AllSettings>,
-    successMsg: string
+    successMsg: string,
   ) {
     setSaving(true);
     try {
@@ -157,7 +157,7 @@ export function SettingsAndDeliveryManager({
 
   async function handlePatchArea(
     area: DeliveryAreaRow,
-    patch: Partial<DeliveryAreaRow>
+    patch: Partial<DeliveryAreaRow>,
   ) {
     try {
       const res = await fetch(`/api/admin/delivery-areas/${area.id}`, {
@@ -183,10 +183,7 @@ export function SettingsAndDeliveryManager({
         onToast(data.error || "Erreur lors du nettoyage.", "error");
         return;
       }
-      onToast(
-        `Maintenance terminée : ${data.result.details}`,
-        "success"
-      );
+      onToast(`Maintenance terminée : ${data.result.details}`, "success");
       await loadAll();
     } catch {
       onToast("Erreur réseau.", "error");
@@ -252,7 +249,7 @@ export function SettingsAndDeliveryManager({
             e.preventDefault();
             saveSettingsPayload(
               { delivery: settings.delivery },
-              "Règles globales de livraison enregistrées."
+              "Règles globales de livraison enregistrées.",
             );
           }}
           className="bg-white border border-[#DCDCD6] p-6 space-y-4"
@@ -506,9 +503,12 @@ export function SettingsAndDeliveryManager({
                             "Les clients ne pourront plus sélectionner cette commune lors du passage en caisse.",
                           confirmLabel: "Supprimer",
                           onConfirm: async () => {
-                            await fetch(`/api/admin/delivery-areas/${area.id}`, {
-                              method: "DELETE",
-                            });
+                            await fetch(
+                              `/api/admin/delivery-areas/${area.id}`,
+                              {
+                                method: "DELETE",
+                              },
+                            );
                             onToast("Commune retirée.", "success");
                             await loadAll();
                           },
@@ -548,7 +548,7 @@ export function SettingsAndDeliveryManager({
             e.preventDefault();
             saveSettingsPayload(
               { payment: settings.payment },
-              "Paramètres BaridiMob et paiement enregistrés."
+              "Paramètres BaridiMob et paiement enregistrés.",
             );
           }}
           className="bg-white border border-[#DCDCD6] p-6 space-y-5 max-w-3xl"
@@ -719,7 +719,7 @@ export function SettingsAndDeliveryManager({
             e.preventDefault();
             saveSettingsPayload(
               { website: settings.website },
-              "Contenus du site public enregistrés."
+              "Contenus du site public enregistrés.",
             );
           }}
           className="bg-white border border-[#DCDCD6] p-6 space-y-4"
@@ -789,25 +789,6 @@ export function SettingsAndDeliveryManager({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold mb-1">
-                URL Vidéo Cinématique Hero (MP4)
-              </label>
-              <input
-                type="text"
-                value={settings.website.heroVideoUrl}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    website: {
-                      ...settings.website,
-                      heroVideoUrl: e.target.value,
-                    },
-                  })
-                }
-                className="w-full h-10 px-3 border border-[#CFCFC8] text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">
                 Titre Section Offre Spéciale
               </label>
               <input
@@ -826,7 +807,6 @@ export function SettingsAndDeliveryManager({
               />
             </div>
           </div>
-
           <div>
             <label className="block text-xs font-semibold mb-1">
               Description Offre Spéciale
@@ -964,7 +944,7 @@ export function SettingsAndDeliveryManager({
             e.preventDefault();
             saveSettingsPayload(
               { retention: settings.retention },
-              "Règles de rétention et d’archivage enregistrées."
+              "Règles de rétention et d’archivage enregistrées.",
             );
           }}
           className="bg-white border border-[#DCDCD6] p-6 space-y-5"

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Search,
   Eye,
@@ -14,11 +14,7 @@ import {
   FileText,
   X,
 } from "lucide-react";
-import {
-  formatDzd,
-  ORDER_STATUSES,
-  PAYMENT_STATUSES,
-} from "@/lib/constants";
+import { formatDzd, ORDER_STATUSES, PAYMENT_STATUSES } from "@/lib/constants";
 
 interface OrderItemRow {
   id?: number;
@@ -149,66 +145,138 @@ export function OrdersManager({
   const [paymentFilter, setPaymentFilter] = useState("all");
 
   const [selectedOrder, setSelectedOrder] = useState<AdminOrderRow | null>(
-    null
+    null,
   );
   const [updatingOrder, setUpdatingOrder] = useState(false);
   const [rejectionReason, setRejectionReason] = useState("");
   const [adminNotesDraft, setAdminNotesDraft] = useState("");
 
-  const fetchOrders = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({
-        tab: subTab,
-        search,
-        status: statusFilter,
-        payment: paymentFilter,
-      });
-      const res = await fetch(`/api/admin/orders?${params.toString()}`);
-      const data = await res.json();
-      if (res.ok) {
+  // Automatic refresh information
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const pollingRequestRef = useRef(false);
+
+  const fetchOrders = useCallback(
+    async (silent = false) => {
+      // Prevent overlapping requests
+      if (pollingRequestRef.current) return;
+
+      pollingRequestRef.current = true;
+
+      if (!silent) {
+        setLoading(true);
+      }
+
+      try {
+        const params = new URLSearchParams({
+          tab: subTab,
+          search,
+          status: statusFilter,
+          payment: paymentFilter,
+        });
+
+        const res = await fetch(`/api/admin/orders?${params.toString()}`, {
+          cache: "no-store",
+        });
+
+        if (!res.ok) {
+          throw new Error("Failed to load orders");
+        }
+
+        const data = await res.json();
+
         if (subTab === "archived") {
           setArchivedList(data.archivedOrders || []);
         } else {
           const list: AdminOrderRow[] = data.orders || [];
+
           setOrdersList(list);
+
           setSelectedOrder((prev) =>
-            prev ? list.find((o) => o.id === prev.id) ?? null : null
+            prev ? (list.find((o) => o.id === prev.id) ?? null) : null,
           );
         }
-      }
-    } catch {
-      onToast("Erreur lors du chargement des commandes.", "error");
-    } finally {
-      setLoading(false);
-    }
-  }, [subTab, search, statusFilter, paymentFilter, onToast]);
 
+        setLastUpdated(new Date());
+      } catch {
+        // Only show errors for manual or initial requests
+        if (!silent) {
+          onToast("Erreur lors du chargement des commandes.", "error");
+        }
+      } finally {
+        pollingRequestRef.current = false;
+
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [subTab, search, statusFilter, paymentFilter, onToast],
+  );
+
+  // Initial loading and filter updates
   useEffect(() => {
     const timer = setTimeout(() => {
       void fetchOrders();
     }, 0);
+
     return () => clearTimeout(timer);
+  }, [fetchOrders]);
+
+  // Automatic refresh every 2 seconds
+  useEffect(() => {
+    let interval: ReturnType<typeof setInterval> | undefined;
+
+    const startPolling = () => {
+      if (interval) {
+        clearInterval(interval);
+        interval = undefined;
+      }
+
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+
+      interval = setInterval(() => {
+        void fetchOrders(true);
+      }, 250);
+    };
+
+    startPolling();
+
+    document.addEventListener("visibilitychange", startPolling);
+
+    return () => {
+      if (interval) {
+        clearInterval(interval);
+      }
+
+      document.removeEventListener("visibilitychange", startPolling);
+    };
   }, [fetchOrders]);
 
   async function patchOrder(
     orderId: number,
     payload: Record<string, unknown>,
-    successMsg: string
+    successMsg: string,
   ) {
     setUpdatingOrder(true);
+
     try {
       const res = await fetch(`/api/admin/orders/${orderId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+
       const data = await res.json();
+
       if (!res.ok) {
         onToast(data.error || "Échec de la mise à jour.", "error");
         return;
       }
+
       onToast(successMsg, "success");
+
       await fetchOrders();
       onStatsChanged();
     } catch {
@@ -237,6 +305,7 @@ export function OrdersManager({
           >
             Commandes Actives
           </button>
+
           <button
             type="button"
             onClick={() => {
@@ -254,20 +323,30 @@ export function OrdersManager({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={fetchOrders}
-          className="h-10 px-4 bg-white border border-[#DCDCD6] hover:border-[#202020] text-xs font-semibold flex items-center gap-2 self-start sm:self-auto cursor-pointer"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          Actualiser
-        </button>
+        <div className="flex items-center gap-4 flex-wrap">
+          <div className="flex items-center gap-2 text-[10px] text-[#666661]">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>
+              {lastUpdated && <> · {lastUpdated.toLocaleTimeString("fr-FR")}</>}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void fetchOrders()}
+            className="h-10 px-4 bg-white border border-[#DCDCD6] hover:border-[#202020] text-xs font-semibold flex items-center gap-2 self-start sm:self-auto cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Actualiser
+          </button>
+        </div>
       </div>
 
       {/* Filters Bar */}
       <div className="bg-white border border-[#DCDCD6] p-4 grid grid-cols-1 md:grid-cols-12 gap-3">
         <div className="md:col-span-5 relative">
           <Search className="w-4 h-4 text-[#666661] absolute left-3 top-1/2 -translate-y-1/2" />
+
           <input
             type="search"
             value={search}
@@ -284,6 +363,7 @@ export function OrdersManager({
             className="w-full h-10 px-3 border border-[#CFCFC8] text-xs bg-white focus:outline-none focus:border-[#202020]"
           >
             <option value="all">Tous les statuts de commande</option>
+
             {subTab === "active" ? (
               ORDER_STATUSES.map((st) => (
                 <option key={st} value={st}>
@@ -307,6 +387,7 @@ export function OrdersManager({
               className="w-full h-10 px-3 border border-[#CFCFC8] text-xs bg-white focus:outline-none focus:border-[#202020]"
             >
               <option value="all">Tous les paiements</option>
+
               {PAYMENT_STATUSES.map((ps) => (
                 <option key={ps} value={ps}>
                   {ps}
@@ -341,6 +422,7 @@ export function OrdersManager({
                   <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
               </thead>
+
               <tbody className="divide-y divide-[#ECECE7] text-xs">
                 {ordersList.map((order) => (
                   <tr
@@ -349,12 +431,14 @@ export function OrdersManager({
                   >
                     <td className="py-3.5 px-4 font-mono-tabular font-bold text-[#202020]">
                       {order.orderNumber}
+
                       {order.paymentProofs.length > 0 && (
                         <span className="block text-[10px] text-[#D92826] font-sans font-semibold mt-0.5">
                           📎 Reçu BaridiMob joint
                         </span>
                       )}
                     </td>
+
                     <td className="py-3.5 px-4">
                       <p className="font-semibold text-[#202020]">
                         {order.customerName}
@@ -363,46 +447,53 @@ export function OrdersManager({
                         {order.customerPhone} • {order.commune}
                       </p>
                     </td>
+
                     <td className="py-3.5 px-4">
                       <span
                         className={`inline-block px-2.5 py-1 border text-[11px] font-semibold ${getPaymentStatusBadge(
-                          order.paymentStatus
+                          order.paymentStatus,
                         )}`}
                       >
                         {order.paymentStatus}
                       </span>
+
                       <span className="block text-[10px] text-[#666661] mt-1 uppercase">
                         {order.paymentMethod === "baridimob"
                           ? "BaridiMob"
                           : "Espèces livraison"}
                       </span>
                     </td>
+
                     <td className="py-3.5 px-4">
                       <span
                         className={`inline-block px-2.5 py-1 border text-[11px] font-semibold ${getOrderStatusBadge(
-                          order.orderStatus
+                          order.orderStatus,
                         )}`}
                       >
                         {order.orderStatus}
                       </span>
+
                       {order.scheduledCleanupAt && (
                         <span className="block text-[10px] text-[#666661] mt-1">
                           Archivage prévu :{" "}
                           {new Date(order.scheduledCleanupAt).toLocaleString(
-                            "fr-FR"
+                            "fr-FR",
                           )}
                         </span>
                       )}
                     </td>
+
                     <td className="py-3.5 px-4 font-mono-tabular font-bold text-[#202020]">
                       {formatDzd(order.totalDzd)}
                     </td>
+
                     <td className="py-3.5 px-4 text-[#666661]">
                       {new Date(order.createdAt).toLocaleString("fr-FR", {
                         dateStyle: "short",
                         timeStyle: "short",
                       })}
                     </td>
+
                     <td className="py-3.5 px-4 text-right">
                       <button
                         type="button"
@@ -439,36 +530,43 @@ export function OrdersManager({
                 <th className="py-3.5 px-4">Archivée le</th>
               </tr>
             </thead>
+
             <tbody className="divide-y divide-[#ECECE7] text-xs">
               {archivedList.map((arch) => (
                 <tr key={arch.id} className="hover:bg-[#F2F2F0]/40">
                   <td className="py-3.5 px-4 font-mono-tabular font-bold">
                     {arch.orderNumber}
                   </td>
+
                   <td className="py-3.5 px-4">
                     <p className="font-semibold">{arch.customerName}</p>
                     <p className="text-[#666661]">
                       {arch.customerPhone} • {arch.commune}
                     </p>
                   </td>
+
                   <td className="py-3.5 px-4 text-[#555]">
                     {arch.itemsSnapshot
                       .map((i) => `${i.quantity}× ${i.productName}`)
                       .join(", ")}
                   </td>
+
                   <td className="py-3.5 px-4">
                     <span
                       className={`inline-block px-2.5 py-0.5 border text-[11px] font-semibold ${getOrderStatusBadge(
-                        arch.finalOrderStatus
+                        arch.finalOrderStatus,
                       )}`}
                     >
                       {arch.finalOrderStatus}
                     </span>
                   </td>
+
                   <td className="py-3.5 px-4">{arch.paymentStatus}</td>
+
                   <td className="py-3.5 px-4 font-mono-tabular font-bold">
                     {formatDzd(arch.totalDzd)}
                   </td>
+
                   <td className="py-3.5 px-4 text-[#666661]">
                     {new Date(arch.archivedAt).toLocaleString("fr-FR", {
                       dateStyle: "short",
@@ -503,6 +601,7 @@ export function OrdersManager({
                   {selectedOrder.orderNumber}
                 </h3>
               </div>
+
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
@@ -519,10 +618,12 @@ export function OrdersManager({
                   <p className="font-bold uppercase tracking-wider text-[#202020] mb-2">
                     Client & Adresse de Livraison (Alger)
                   </p>
+
                   <p>
                     <span className="text-[#666661]">Client :</span>{" "}
                     <strong>{selectedOrder.customerName}</strong>
                   </p>
+
                   <p>
                     <span className="text-[#666661]">Téléphone :</span>{" "}
                     <a
@@ -532,16 +633,19 @@ export function OrdersManager({
                       {selectedOrder.customerPhone}
                     </a>
                   </p>
+
                   <p>
                     <span className="text-[#666661]">Commune :</span>{" "}
                     <strong>
                       {selectedOrder.commune}, Wilaya d’{selectedOrder.wilaya}
                     </strong>
                   </p>
+
                   <p>
                     <span className="text-[#666661]">Adresse :</span>{" "}
                     {selectedOrder.addressDetail}
                   </p>
+
                   {selectedOrder.deliveryInstructions && (
                     <p>
                       <span className="text-[#666661]">Instructions :</span>{" "}
@@ -555,6 +659,7 @@ export function OrdersManager({
                   <div className="px-4 py-2.5 bg-[#F2F2F0] border-b border-[#DCDCD6] text-xs font-bold uppercase tracking-wider">
                     Articles commandés ({selectedOrder.items.length})
                   </div>
+
                   <div className="p-4 divide-y divide-[#ECECE7] text-xs">
                     {selectedOrder.items.map((item, i) => (
                       <div
@@ -572,12 +677,14 @@ export function OrdersManager({
                             ({formatDzd(item.unitPriceDzd)})
                           </span>
                         </div>
+
                         <span className="font-mono-tabular font-bold">
                           {formatDzd(item.lineTotalDzd)}
                         </span>
                       </div>
                     ))}
                   </div>
+
                   <div className="p-4 bg-[#F2F2F0] border-t border-[#DCDCD6] space-y-1 text-xs">
                     <div className="flex justify-between text-[#666661]">
                       <span>Sous-total</span>
@@ -585,12 +692,14 @@ export function OrdersManager({
                         {formatDzd(selectedOrder.subtotalDzd)}
                       </span>
                     </div>
+
                     <div className="flex justify-between text-[#666661]">
                       <span>Livraison ({selectedOrder.commune})</span>
                       <span className="font-mono-tabular">
                         {formatDzd(selectedOrder.deliveryFeeDzd)}
                       </span>
                     </div>
+
                     <div className="flex justify-between text-sm font-bold text-[#202020] pt-1.5 border-t border-[#DCDCD6]">
                       <span>Total commande</span>
                       <span className="font-mono-tabular text-[#D92826]">
@@ -607,9 +716,10 @@ export function OrdersManager({
                       <p className="text-xs font-bold uppercase tracking-wider text-[#202020]">
                         Justificatif(s) BaridiMob
                       </p>
+
                       <span
                         className={`px-2 py-0.5 border text-[11px] font-semibold ${getPaymentStatusBadge(
-                          selectedOrder.paymentStatus
+                          selectedOrder.paymentStatus,
                         )}`}
                       >
                         {selectedOrder.paymentStatus}
@@ -632,17 +742,20 @@ export function OrdersManager({
                                 {proof.fileName} (
                                 {Math.round(proof.fileSizeBytes / 1024)} Ko)
                               </p>
+
                               {proof.transactionReference && (
                                 <p className="text-[#555] font-mono-tabular">
                                   Réf : {proof.transactionReference}
                                 </p>
                               )}
+
                               {proof.senderInfo && (
                                 <p className="text-[#555]">
                                   Émetteur : {proof.senderInfo}
                                 </p>
                               )}
                             </div>
+
                             <a
                               href={`/api/admin/payment-proofs/${proof.id}`}
                               target="_blank"
@@ -665,7 +778,9 @@ export function OrdersManager({
                           ) : (
                             <div className="p-3 bg-white border border-[#CFCFC8] flex items-center gap-2 text-xs">
                               <FileText className="w-4 h-4 text-[#D92826]" />
-                              <span>Document PDF sécurisé prêt à consulter.</span>
+                              <span>
+                                Document PDF sécurisé prêt à consulter.
+                              </span>
                             </div>
                           )}
                         </div>
@@ -682,13 +797,14 @@ export function OrdersManager({
                             patchOrder(
                               selectedOrder.id,
                               { proofAction: "verify" },
-                              "Paiement BaridiMob vérifié et commande confirmée."
+                              "Paiement BaridiMob vérifié et commande confirmée.",
                             )
                           }
                           className="w-full h-10 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                         >
                           <CheckCircle2 className="w-4 h-4" />
-                          Valider le paiement BaridiMob ({formatDzd(selectedOrder.totalDzd)})
+                          Valider le paiement BaridiMob (
+                          {formatDzd(selectedOrder.totalDzd)})
                         </button>
 
                         <div className="flex gap-2">
@@ -699,6 +815,7 @@ export function OrdersManager({
                             placeholder="Motif du rejet (ex: montant illisible)..."
                             className="flex-1 h-9 px-3 border border-[#CFCFC8] text-xs"
                           />
+
                           <button
                             type="button"
                             disabled={updatingOrder}
@@ -711,7 +828,7 @@ export function OrdersManager({
                                     rejectionReason ||
                                     "Justificatif non conforme.",
                                 },
-                                "Justificatif rejeté."
+                                "Justificatif rejeté.",
                               )
                             }
                             className="px-3.5 h-9 bg-red-700 hover:bg-red-800 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -737,6 +854,7 @@ export function OrdersManager({
                     <label className="block text-[11px] font-semibold text-[#666661] mb-1">
                       Statut de la commande
                     </label>
+
                     <select
                       value={selectedOrder.orderStatus}
                       disabled={updatingOrder}
@@ -744,7 +862,7 @@ export function OrdersManager({
                         patchOrder(
                           selectedOrder.id,
                           { orderStatus: e.target.value },
-                          `Statut changé en « ${e.target.value} ».`
+                          `Statut changé en « ${e.target.value} ».`,
                         )
                       }
                       className="w-full h-10 px-3 border border-[#202020] text-xs font-semibold bg-white"
@@ -761,6 +879,7 @@ export function OrdersManager({
                     <label className="block text-[11px] font-semibold text-[#666661] mb-1">
                       Statut du paiement
                     </label>
+
                     <select
                       value={selectedOrder.paymentStatus}
                       disabled={updatingOrder}
@@ -768,7 +887,7 @@ export function OrdersManager({
                         patchOrder(
                           selectedOrder.id,
                           { paymentStatus: e.target.value },
-                          `Statut de paiement changé en « ${e.target.value} ».`
+                          `Statut de paiement changé en « ${e.target.value} ».`,
                         )
                       }
                       className="w-full h-10 px-3 border border-[#CFCFC8] text-xs bg-white"
@@ -792,7 +911,7 @@ export function OrdersManager({
                             patchOrder(
                               selectedOrder.id,
                               { orderStatus: "Confirmée" },
-                              "Commande paiement à la livraison confirmée."
+                              "Commande paiement à la livraison confirmée.",
                             )
                           }
                           className="w-full h-10 bg-[#202020] hover:bg-[#D92826] text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
@@ -800,6 +919,7 @@ export function OrdersManager({
                           Confirmer la commande (Espèces)
                         </button>
                       )}
+
                       {(selectedOrder.orderStatus !== "Livrée" ||
                         selectedOrder.paymentStatus !== "Payée") &&
                         selectedOrder.orderStatus !== "Annulée" && (
@@ -813,7 +933,7 @@ export function OrdersManager({
                                   orderStatus: "Livrée",
                                   paymentStatus: "Payée",
                                 },
-                                "Commande marquée Livrée et espèces encaissées."
+                                "Commande marquée Livrée et espèces encaissées.",
                               )
                             }
                             className="w-full h-10 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
@@ -827,12 +947,13 @@ export function OrdersManager({
                   {/* Retention notice */}
                   <div className="p-3 bg-[#F2F2F0] text-[11px] text-[#555] flex items-start gap-2">
                     <Clock className="w-4 h-4 text-[#D92826] shrink-0 mt-0.5" />
+
                     {selectedOrder.scheduledCleanupAt ? (
                       <span>
                         Rétention programmée le{" "}
                         <strong>
                           {new Date(
-                            selectedOrder.scheduledCleanupAt
+                            selectedOrder.scheduledCleanupAt,
                           ).toLocaleString("fr-FR")}
                         </strong>
                         .
@@ -852,6 +973,7 @@ export function OrdersManager({
                   <label className="block text-xs font-bold uppercase tracking-wider text-[#202020]">
                     Notes internes cuisine / livreur
                   </label>
+
                   <textarea
                     rows={3}
                     value={adminNotesDraft}
@@ -859,6 +981,7 @@ export function OrdersManager({
                     placeholder="Ajouter une note interne..."
                     className="w-full p-2.5 border border-[#CFCFC8] text-xs"
                   />
+
                   <button
                     type="button"
                     disabled={updatingOrder}
@@ -866,7 +989,7 @@ export function OrdersManager({
                       patchOrder(
                         selectedOrder.id,
                         { adminNotes: adminNotesDraft },
-                        "Note interne enregistrée."
+                        "Note interne enregistrée.",
                       )
                     }
                     className="h-9 px-4 bg-[#202020] hover:bg-[#D92826] text-white text-xs font-semibold cursor-pointer"
@@ -888,7 +1011,7 @@ export function OrdersManager({
                           await patchOrder(
                             selectedOrder.id,
                             { orderStatus: "Annulée" },
-                            "Commande annulée."
+                            "Commande annulée.",
                           );
                         },
                       })

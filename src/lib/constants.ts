@@ -80,12 +80,12 @@ export const DEFAULT_SETTINGS: AllSettings = {
     heroTitle: "L’Art du Sushi Préparé à la Minute, Livré Chez Vous.",
     heroSubtitle:
       "Une sélection exigeante de poissons frais, riz vinaigré artisanal et créations signatures. Service 100 % en ligne avec livraison à domicile dans la wilaya d’Alger.",
-    heroVideoUrl:
-      "https://videos.pexels.com/video-files/5789855/5789855-hd_1920_1080_25fps.mp4",
+    heroVideoUrl: "/videos/hero.mp4",
     heroPosterUrl:
       "https://images.pexels.com/photos/28574950/pexels-photo-28574950.jpeg?auto=compress&cs=tinysrgb&fit=crop&h=627&w=1200",
     specialOfferBadge: "OFFRE SIGNATURE",
-    specialOfferTitle: "Livraison Offerte dès 6 500 DZD & Tarifs Privilèges sur nos Boxes",
+    specialOfferTitle:
+      "Livraison Offerte dès 6 500 DZD & Tarifs Privilèges sur nos Boxes",
     specialOfferDescription:
       "Découvrez nos plateaux dégustation HAI Prestige et Tokyo Duo préparés minute par nos maîtres sushis pour vos soirées à Alger.",
     specialOfferCodeNote:

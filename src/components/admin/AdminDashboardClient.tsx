@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   LayoutDashboard,
@@ -78,12 +78,24 @@ interface AdminDashboardClientProps {
 
 export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
   const router = useRouter();
+
   const [activeSection, setActiveSection] = useState<AdminSection>("overview");
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-
   const [stats, setStats] = useState<OverviewStats | null>(null);
   const [recentOrders, setRecentOrders] = useState<RecentOrderSummary[]>([]);
   const [loadingOverview, setLoadingOverview] = useState(true);
+
+  // Sound settings
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const orderSoundRef = useRef<HTMLAudioElement | null>(null);
+
+  // New order notification
+  const [newOrderNotification, setNewOrderNotification] =
+    useState<RecentOrderSummary | null>(null);
+
+  const seenOrderIdsRef = useRef<Set<string>>(new Set());
+  const hasInitializedOrderTrackingRef = useRef(false);
+  const overviewRequestRef = useRef(false);
 
   const [toast, setToast] = useState<{
     message: string;
@@ -96,46 +108,148 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
     confirmLabel: string;
     onConfirm: () => Promise<void>;
   } | null>(null);
+
   const [confirmBusy, setConfirmBusy] = useState(false);
 
+  // Toast message
   const showToast = useCallback(
     (message: string, type: "success" | "error" = "success") => {
       setToast({ message, type });
+
       setTimeout(() => {
         setToast((prev) => (prev?.message === message ? null : prev));
       }, 3500);
     },
-    []
+    [],
   );
 
-  const fetchOverview = useCallback(async () => {
+  // Enable or disable notification sound
+  const enableOrderSound = async () => {
+    const audio = orderSoundRef.current;
+
+    if (!audio) {
+      showToast("Fichier audio introuvable.", "error");
+      return;
+    }
+
     try {
-      const res = await fetch("/api/admin/overview");
+      audio.volume = 0.7;
+      audio.currentTime = 0;
+
+      await audio.play();
+
+      setSoundEnabled(true);
+      showToast("Son des nouvelles commandes activé.", "success");
+    } catch (error) {
+      console.error("[Admin] Sound activation error:", error);
+      showToast("Impossible de lire le fichier audio.", "error");
+    }
+  };
+
+  // Fetch overview and detect new orders
+  const fetchOverview = useCallback(async () => {
+    if (overviewRequestRef.current) return;
+
+    overviewRequestRef.current = true;
+
+    try {
+      const res = await fetch("/api/admin/overview", {
+        method: "GET",
+        cache: "no-store",
+        headers: {
+          "Cache-Control": "no-cache",
+        },
+      });
+
       if (res.status === 401) {
         router.push("/admin/login");
         return;
       }
-      const data = await res.json();
-      if (res.ok) {
-        setStats(data.stats);
-        setRecentOrders(data.recentOrders || []);
+
+      if (!res.ok) {
+        throw new Error("Failed to fetch overview");
       }
-    } catch {
-      // Ignore transient error
+
+      const data = await res.json();
+
+      const incomingOrders: RecentOrderSummary[] = data.recentOrders || [];
+
+      if (!hasInitializedOrderTrackingRef.current) {
+        // First load: remember existing orders without notifications
+        incomingOrders.forEach((order) => {
+          seenOrderIdsRef.current.add(String(order.id));
+        });
+
+        hasInitializedOrderTrackingRef.current = true;
+      } else {
+        // Detect orders that were not seen before
+        const unseenOrders = incomingOrders.filter(
+          (order) => !seenOrderIdsRef.current.has(String(order.id)),
+        );
+
+        // Remember all received orders
+        incomingOrders.forEach((order) => {
+          seenOrderIdsRef.current.add(String(order.id));
+        });
+
+        // Display the newest unseen order
+        if (unseenOrders.length > 0) {
+          setNewOrderNotification(unseenOrders[0]);
+        }
+      }
+
+      setStats(data.stats);
+      setRecentOrders(incomingOrders);
+    } catch (error) {
+      console.error("[Admin] Overview refresh error:", error);
     } finally {
+      overviewRequestRef.current = false;
       setLoadingOverview(false);
     }
   }, [router]);
 
+  // Initial load and automatic checking every second
   useEffect(() => {
-    const timer = setTimeout(() => {
+    void fetchOverview();
+
+    const interval = setInterval(() => {
       void fetchOverview();
-    }, 0);
-    return () => clearTimeout(timer);
+    }, 1000);
+
+    return () => clearInterval(interval);
   }, [fetchOverview]);
 
+  // Play sound when a new order is detected
+  useEffect(() => {
+    if (!newOrderNotification || !soundEnabled) return;
+
+    const audio = orderSoundRef.current;
+
+    if (!audio) return;
+
+    audio.currentTime = 0;
+
+    void audio.play().catch((error) => {
+      console.error("[Admin] Notification sound error:", error);
+    });
+  }, [newOrderNotification, soundEnabled]);
+
+  // Automatically hide notification after 15 seconds
+  useEffect(() => {
+    if (!newOrderNotification) return;
+
+    const timer = setTimeout(() => {
+      setNewOrderNotification(null);
+    }, 15000);
+
+    return () => clearTimeout(timer);
+  }, [newOrderNotification]);
+
   async function handleLogout() {
-    await fetch("/api/admin/auth/logout", { method: "POST" });
+    await fetch("/api/admin/auth/logout", {
+      method: "POST",
+    });
+
     router.push("/admin/login");
     router.refresh();
   }
@@ -146,7 +260,11 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }> = [
-    { id: "overview", label: "Vue d’ensemble", icon: LayoutDashboard },
+    {
+      id: "overview",
+      label: "Vue d’ensemble",
+      icon: LayoutDashboard,
+    },
     {
       id: "orders",
       label: "Commandes",
@@ -156,20 +274,48 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
           ? stats.newOrders + stats.awaitingVerification
           : undefined,
     },
-    { id: "products", label: "Produits", icon: UtensilsCrossed },
-    { id: "categories", label: "Catégories", icon: Layers },
-    { id: "delivery", label: "Livraison Alger", icon: Truck },
-    { id: "payment", label: "Paiement BaridiMob", icon: CreditCard },
-    { id: "website", label: "Site & Rétention", icon: Globe },
-    { id: "security", label: "Sécurité & Compte", icon: Shield },
+    {
+      id: "products",
+      label: "Produits",
+      icon: UtensilsCrossed,
+    },
+    {
+      id: "categories",
+      label: "Catégories",
+      icon: Layers,
+    },
+    {
+      id: "delivery",
+      label: "Livraison Alger",
+      icon: Truck,
+    },
+    {
+      id: "payment",
+      label: "Paiement BaridiMob",
+      icon: CreditCard,
+    },
+    {
+      id: "website",
+      label: "Site & Rétention",
+      icon: Globe,
+    },
+    {
+      id: "security",
+      label: "Sécurité & Compte",
+      icon: Shield,
+    },
   ];
 
   return (
     <div className="min-h-screen bg-[#F2F2F0] text-[#202020] flex">
+      {/* Notification audio */}
+      <audio ref={orderSoundRef} src="/sounds/new-order.mp3" preload="auto" />
+
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:flex-col w-68 bg-[#202020] text-white shrink-0 border-r border-white/10">
         <div className="p-6 border-b border-white/10">
           <HaiSushiLogo theme="dark" compact />
+
           <p className="text-[10px] uppercase tracking-[0.22em] text-[#D92826] font-bold mt-3">
             Console d’Administration
           </p>
@@ -179,6 +325,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeSection === item.id;
+
             return (
               <button
                 key={item.id}
@@ -194,6 +341,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                   <Icon className="w-4 h-4 shrink-0" />
                   <span>{item.label}</span>
                 </span>
+
                 {item.badge !== undefined && (
                   <span
                     className={`px-1.5 py-0.5 text-[10px] font-mono-tabular font-bold ${
@@ -214,6 +362,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
           <div className="text-[11px] text-white/70 truncate">
             Connecté : <strong className="text-white">{admin.username}</strong>
           </div>
+
           <button
             type="button"
             onClick={handleLogout}
@@ -237,6 +386,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
           >
             <div className="p-5 border-b border-white/10 flex items-center justify-between">
               <HaiSushiLogo theme="dark" compact />
+
               <button
                 type="button"
                 onClick={() => setMobileSidebarOpen(false)}
@@ -245,10 +395,12 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
             <nav className="flex-1 p-3 space-y-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeSection === item.id;
+
                 return (
                   <button
                     key={item.id}
@@ -265,6 +417,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                       <Icon className="w-4 h-4" />
                       <span>{item.label}</span>
                     </span>
+
                     {item.badge !== undefined && (
                       <span className="px-1.5 py-0.5 bg-[#D92826] text-white text-[10px] font-mono-tabular">
                         {item.badge}
@@ -274,6 +427,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                 );
               })}
             </nav>
+
             <div className="p-4 border-t border-white/10">
               <button
                 type="button"
@@ -291,7 +445,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="h-16 bg-white border-b border-[#DCDCD6] px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
+        <header className="min-h-16 bg-white border-b border-[#DCDCD6] px-4 sm:px-8 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 py-2">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -301,29 +455,54 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
             >
               <Menu className="w-4 h-4" />
             </button>
+
             <h1 className="font-jp-serif text-lg sm:text-xl font-bold text-[#202020]">
               {navItems.find((n) => n.id === activeSection)?.label}
             </h1>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             {stats && stats.awaitingVerification > 0 && (
               <button
                 type="button"
                 onClick={() => setActiveSection("orders")}
-                className="px-3 py-1.5 bg-amber-50 border border-amber-300 text-amber-900 font-semibold flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 bg-amber-50 border border-amber-300 text-amber-900 font-semibold flex items-center gap-1.5"
               >
                 <Bell className="w-3.5 h-3.5 text-[#D92826]" />
+
                 <span>
                   {stats.awaitingVerification} reçu(s) BaridiMob à vérifier
                 </span>
               </button>
             )}
+
+            {/* Sound toggle button */}
+            <button
+              type="button"
+              onClick={() => {
+                if (soundEnabled) {
+                  setSoundEnabled(false);
+                  showToast("Son des notifications désactivé.", "success");
+                } else {
+                  void enableOrderSound();
+                }
+              }}
+              aria-pressed={soundEnabled}
+              className={`px-3 py-1.5 border font-bold flex items-center gap-2 whitespace-nowrap transition-colors ${
+                soundEnabled
+                  ? "border-emerald-600 bg-emerald-50 text-emerald-700"
+                  : "border-[#D92826] bg-white text-[#D92826] hover:bg-red-50"
+              }`}
+            >
+              <Bell className="w-3.5 h-3.5" />
+              {soundEnabled ? "Son activé" : "Activer le son"}
+            </button>
+
             <a
               href="/"
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-1.5 border border-[#DCDCD6] hover:border-[#202020] font-semibold text-[#202020]"
+              className="px-3 py-1.5 border border-[#DCDCD6] hover:border-[#202020] font-semibold text-[#202020] whitespace-nowrap"
             >
               Voir la boutique ↗
             </a>
@@ -347,9 +526,11 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                         <span>Chiffre d’Affaires Vérifié</span>
                         <TrendingUp className="w-4 h-4 text-[#D92826]" />
                       </div>
+
                       <p className="font-mono-tabular text-2xl sm:text-3xl font-bold mt-2">
                         {formatDzd(stats.totalRevenueDzd)}
                       </p>
+
                       <p className="text-[11px] text-white/60 mt-1">
                         Inclut les commandes actives payées et l’archive
                         comptable
@@ -360,9 +541,11 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                       <p className="text-xs font-bold uppercase tracking-wider text-[#666661]">
                         Total des Commandes
                       </p>
+
                       <p className="font-mono-tabular text-3xl font-bold text-[#202020] mt-2">
                         {stats.totalOrders}
                       </p>
+
                       <p className="text-[11px] text-[#666661] mt-1">
                         {stats.activeOrdersCount} opérationnelle(s) •{" "}
                         {stats.archivedOrdersCount} archivée(s)
@@ -373,9 +556,11 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                       <p className="text-xs font-bold uppercase tracking-wider text-[#D92826]">
                         Paiements BaridiMob à Vérifier
                       </p>
+
                       <p className="font-mono-tabular text-3xl font-bold text-[#D92826] mt-2">
                         {stats.awaitingVerification}
                       </p>
+
                       <button
                         type="button"
                         onClick={() => setActiveSection("orders")}
@@ -389,6 +574,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                       <p className="text-xs font-semibold uppercase tracking-wider text-[#666661]">
                         Nouvelles Commandes
                       </p>
+
                       <p className="font-mono-tabular text-2xl font-bold text-[#202020] mt-1">
                         {stats.newOrders}
                       </p>
@@ -398,6 +584,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                       <p className="text-xs font-semibold uppercase tracking-wider text-[#666661]">
                         Confirmées / En cours
                       </p>
+
                       <p className="font-mono-tabular text-2xl font-bold text-[#202020] mt-1">
                         {stats.confirmedOrders}
                       </p>
@@ -407,6 +594,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                       <p className="text-xs font-semibold uppercase tracking-wider text-[#666661]">
                         Commandes Livrées
                       </p>
+
                       <p className="font-mono-tabular text-2xl font-bold text-emerald-700 mt-1">
                         {stats.completedOrders}
                       </p>
@@ -420,6 +608,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                         <Clock className="w-4 h-4 text-[#D92826]" />
                         Activité Récente des Commandes
                       </h2>
+
                       <button
                         type="button"
                         onClick={() => setActiveSection("orders")}
@@ -446,6 +635,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                               <th className="py-3 px-4">Total</th>
                             </tr>
                           </thead>
+
                           <tbody className="divide-y divide-[#ECECE7] text-xs">
                             {recentOrders.map((ord) => (
                               <tr
@@ -456,30 +646,35 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
                                 <td className="py-3 px-4 font-mono-tabular font-bold">
                                   {ord.orderNumber}
                                 </td>
+
                                 <td className="py-3 px-4 font-semibold">
                                   {ord.customerName}
                                 </td>
+
                                 <td className="py-3 px-4 text-[#666661]">
                                   {ord.commune}
                                 </td>
+
                                 <td className="py-3 px-4">
                                   <span
                                     className={`px-2 py-0.5 border text-[11px] font-semibold ${getPaymentStatusBadge(
-                                      ord.paymentStatus
+                                      ord.paymentStatus,
                                     )}`}
                                   >
                                     {ord.paymentStatus}
                                   </span>
                                 </td>
+
                                 <td className="py-3 px-4">
                                   <span
                                     className={`px-2 py-0.5 border text-[11px] font-semibold ${getOrderStatusBadge(
-                                      ord.orderStatus
+                                      ord.orderStatus,
                                     )}`}
                                   >
                                     {ord.orderStatus}
                                   </span>
                                 </td>
+
                                 <td className="py-3 px-4 font-mono-tabular font-bold">
                                   {formatDzd(ord.totalDzd)}
                                 </td>
@@ -543,10 +738,12 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
           >
             <div className="flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-[#D92826] shrink-0 mt-0.5" />
+
               <div>
                 <h3 className="font-jp-serif text-lg font-bold text-[#202020]">
                   {confirmDialog.title}
                 </h3>
+
                 <p className="text-xs text-[#555] mt-1.5 leading-relaxed">
                   {confirmDialog.message}
                 </p>
@@ -562,11 +759,13 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
               >
                 Annuler
               </button>
+
               <button
                 type="button"
                 disabled={confirmBusy}
                 onClick={async () => {
                   setConfirmBusy(true);
+
                   try {
                     await confirmDialog.onConfirm();
                     setConfirmDialog(null);
@@ -581,6 +780,58 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* New Order Notification */}
+      {newOrderNotification && (
+        <button
+          type="button"
+          onClick={() => {
+            setActiveSection("orders");
+            setNewOrderNotification(null);
+          }}
+          className="fixed top-20 right-4 sm:right-6 z-[100] w-[calc(100%-2rem)] sm:w-96 bg-[#202020] text-white border-l-4 border-[#D92826] shadow-2xl p-5 text-left animate-in slide-in-from-right duration-300 cursor-pointer"
+        >
+          <div className="flex items-center gap-3 mb-3">
+            <span className="w-9 h-9 bg-[#D92826] flex items-center justify-center">
+              <Bell className="w-5 h-5 text-white" />
+            </span>
+
+            <div>
+              <p className="text-sm font-bold">Nouvelle commande !</p>
+
+              <p className="text-[10px] text-white/50 uppercase tracking-wider">
+                HAI SUSHI · Nouvelle notification
+              </p>
+            </div>
+
+            <span className="ml-auto w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+          </div>
+
+          <div className="space-y-1">
+            <p className="text-xs text-white/70">
+              Commande :{" "}
+              <strong className="text-white">
+                {newOrderNotification.orderNumber}
+              </strong>
+            </p>
+
+            <p className="text-xs text-white/70">
+              Client :{" "}
+              <strong className="text-white">
+                {newOrderNotification.customerName}
+              </strong>
+            </p>
+
+            <p className="text-sm font-bold text-[#FF5555] mt-2">
+              {formatDzd(newOrderNotification.totalDzd)}
+            </p>
+          </div>
+
+          <p className="text-[10px] text-white/50 mt-3">
+            Cliquez pour consulter la commande →
+          </p>
+        </button>
       )}
 
       {/* Toast Notification */}
@@ -598,6 +849,7 @@ export function AdminDashboardClient({ admin }: AdminDashboardClientProps) {
           ) : (
             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           )}
+
           <span>{toast.message}</span>
         </div>
       )}
