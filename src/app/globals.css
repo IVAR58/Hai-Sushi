@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+:root {
+  --hai-red: #d92826;
+  --hai-red-dark: #b51e1c;
+  --hai-charcoal: #202020;
+  --hai-charcoal-soft: #2b2b2b;
+  --hai-light: #f2f2f0;
+  --hai-white: #ffffff;
+  --hai-border: #dfdfd9;
+  --hai-muted: #666661;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: #f2f2f0;
+  color: #202020;
+}
+
+body {
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  background-color: #f2f2f0;
+  color: #202020;
+  overflow-x: hidden;
+}
+
+.font-jp-serif {
+  font-family: var(--font-serif-jp), Georgia, serif;
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono), monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle Japanese Seigaiha wave background texture */
+.bg-seigaiha-light {
+  background-color: #f2f2f0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='40' viewBox='0 0 80 40'%3E%3Cg fill='none' stroke='%23202020' stroke-opacity='0.045' stroke-width='1'%3E%3Ccircle cx='40' cy='40' r='36'/%3E%3Ccircle cx='40' cy='40' r='26'/%3E%3Ccircle cx='40' cy='40' r='16'/%3E%3Ccircle cx='0' cy='40' r='36'/%3E%3Ccircle cx='0' cy='40' r='26'/%3E%3Ccircle cx='80' cy='40' r='36'/%3E%3Ccircle cx='80' cy='40' r='26'/%3E%3Ccircle cx='40' cy='0' r='36'/%3E%3Ccircle cx='40' cy='0' r='26'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.bg-seigaiha-dark {
+  background-color: #202020;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='40' viewBox='0 0 80 40'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.045' stroke-width='1'%3E%3Ccircle cx='40' cy='40' r='36'/%3E%3Ccircle cx='40' cy='40' r='26'/%3E%3Ccircle cx='40' cy='40' r='16'/%3E%3Ccircle cx='0' cy='40' r='36'/%3E%3Ccircle cx='0' cy='40' r='26'/%3E%3Ccircle cx='80' cy='40' r='36'/%3E%3Ccircle cx='80' cy='40' r='26'/%3E%3Ccircle cx='40' cy='0' r='36'/%3E%3Ccircle cx='40' cy='0' r='26'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f2f2f0;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #b8b8b2;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #202020;
+}
